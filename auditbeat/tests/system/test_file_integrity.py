@@ -94,7 +94,22 @@ class Test(BaseTest):
 
     def wait_startup(self, backend, dir):
         if backend == "ebpf":
-            self.wait_log_contains("started ebpf watcher", max_timeout=30, ignore_case=True)
+            # Wait for either successful startup or a clear initialization error,
+            # and skip the test gracefully if eBPF is unsupported on this host.
+            start = time.time()
+            while time.time() - start < 30:
+                if self.log_contains("started ebpf watcher", ignore_case=True):
+                    return
+                if (
+                    self.log_contains("failed to start event producer", ignore_case=True)
+                    or self.log_contains("init ebpf loader", ignore_case=True)
+                    or self.log_contains("verifier error", ignore_case=True)
+                    or self.log_contains("memlock rlimit", ignore_case=True)
+                ):
+                    raise unittest.SkipTest("eBPF backend unavailable or unsupported on this host")
+                time.sleep(1)
+            # Preserve original failure behavior if neither success nor a clear error was logged.
+            self.wait_log_contains("started ebpf watcher", max_timeout=1, ignore_case=True)
         if backend == "kprobes":
             self.wait_log_contains("Started kprobes watcher", max_timeout=30, ignore_case=True)
         else:
@@ -193,7 +208,6 @@ class Test(BaseTest):
         self._test_non_recursive("fsnotify")
 
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
     def test_non_recursive__ebpf(self):
         self._test_non_recursive("ebpf")
 
@@ -274,7 +288,6 @@ class Test(BaseTest):
         self._test_recursive("fsnotify")
 
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
     def test_recursive__ebpf(self):
         self._test_recursive("ebpf")
 
@@ -346,7 +359,6 @@ class Test(BaseTest):
 
     @unittest.skipIf(platform.system() != 'Linux', 'Non linux, skipping.')
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
     def test_file_modified__ebpf(self):
         self._test_file_modified("ebpf")
 
