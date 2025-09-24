@@ -19569,11 +19569,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/microsoft/wmi
-Version: v0.34.0
+Version: v0.37.0
 Licence type (autodetected): MIT
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/microsoft/wmi@v0.34.0/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/microsoft/wmi@v0.37.0/LICENSE:
 
     MIT License
 
