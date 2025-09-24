@@ -35,6 +35,16 @@ def is_platform_supported():
     return {'aarch64', 'arm64', 'x86_64', 'amd64'}.intersection(p)
 
 
+# Require Linux greater or equal than 5.10.16 and arm64/amd64 arch for eBPF
+def is_ebpf_platform_supported():
+    p = platform.platform().split('-')
+    if p[0] != 'Linux':
+        return False
+    if is_version_below(p[1], '5.10.16'):
+        return False
+    return {'aarch64', 'arm64', 'x86_64', 'amd64'}.intersection(p)
+
+
 # Escapes a path to match what's printed in the logs
 def escape_path(path):
     return path.replace('\\', '\\\\')
@@ -92,9 +102,30 @@ class Test(BaseTest):
             else:
                 break
 
-    def wait_startup(self, backend, dir):
+    def _ebpf_init_failed(self):
+        # Known error indicators when eBPF is unavailable on the host
+        error_markers = [
+            "failed to start event producer: init ebpf loader",
+            "rlimit remove memlock",
+            "verifier error",
+            "bad CO-RE relocation",
+        ]
+        return any(self.log_contains(m, ignore_case=True) for m in error_markers)
+
+    def wait_startup(self, backend, dir, proc=None):
         if backend == "ebpf":
-            self.wait_log_contains("started ebpf watcher", max_timeout=30, ignore_case=True)
+            # Wait until either ebpf successfully starts or an init error is logged
+            self.wait_until(
+                lambda: self.log_contains("started ebpf watcher", ignore_case=True) or self._ebpf_init_failed(),
+                max_timeout=30,
+                name="ebpf start or init error",
+            )
+            if self._ebpf_init_failed():
+                if proc is not None:
+                    # Ensure the process is cleaned up before skipping
+                    proc.kill_and_wait()
+                raise unittest.SkipTest("eBPF backend not supported in this environment")
+            return
         if backend == "kprobes":
             self.wait_log_contains("Started kprobes watcher", max_timeout=30, ignore_case=True)
         else:
@@ -136,7 +167,7 @@ class Test(BaseTest):
                 }],
             )
             proc = self.start_beat()
-            self.wait_startup(backend, dirs[0])
+            self.wait_startup(backend, dirs[0], proc)
 
             file1 = os.path.join(dirs[0], 'file.txt')
             self.create_file(file1, "hello world!")
@@ -192,8 +223,9 @@ class Test(BaseTest):
     def test_non_recursive__fsnotify(self):
         self._test_non_recursive("fsnotify")
 
+    @unittest.skipIf(platform.system() != 'Linux', 'Non linux, skipping.')
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
+    @unittest.skipUnless(is_ebpf_platform_supported(), "Requires Linux 5.10.16+ and arm64/amd64 arch")
     def test_non_recursive__ebpf(self):
         self._test_non_recursive("ebpf")
 
@@ -225,7 +257,7 @@ class Test(BaseTest):
                 }],
             )
             proc = self.start_beat()
-            self.wait_startup(backend, dirs[0])
+            self.wait_startup(backend, dirs[0], proc)
 
             # auditbeat_test/subdir/
             subdir = os.path.join(dirs[0], "subdir")
@@ -273,8 +305,9 @@ class Test(BaseTest):
     def test_recursive__fsnotify(self):
         self._test_recursive("fsnotify")
 
+    @unittest.skipIf(platform.system() != 'Linux', 'Non linux, skipping.')
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
+    @unittest.skipUnless(is_ebpf_platform_supported(), "Requires Linux 5.10.16+ and arm64/amd64 arch")
     def test_recursive__ebpf(self):
         self._test_recursive("ebpf")
 
@@ -304,7 +337,7 @@ class Test(BaseTest):
                 }],
             )
             proc = self.start_beat()
-            self.wait_startup(backend, dirs[0])
+            self.wait_startup(backend, dirs[0], proc)
 
             # Event 1: file create
             f = os.path.join(dirs[0], f'file_{backend}.txt')
@@ -346,7 +379,7 @@ class Test(BaseTest):
 
     @unittest.skipIf(platform.system() != 'Linux', 'Non linux, skipping.')
     @unittest.skipUnless(is_root(), "Requires root")
-    @unittest.skip("Flaky test: https://github.com/elastic/beats/issues/46719")
+    @unittest.skipUnless(is_ebpf_platform_supported(), "Requires Linux 5.10.16+ and arm64/amd64 arch")
     def test_file_modified__ebpf(self):
         self._test_file_modified("ebpf")
 
